@@ -1,105 +1,129 @@
-📦 OISM - Hệ thống quản lý bán hàng và tồn kho đa kênh
+# OISM — Inventory & POS Management System
 
-(Omnichannel Inventory and Sales Management System)
+Hệ thống quản lý tồn kho, nghiệp vụ kho nội bộ và bán hàng tại quầy (POS) đa chi nhánh / đa tenant, xây dựng với **Spring Boot 3.3.5**, **Hibernate 6.5.3**, **PostgreSQL** và **React (Vite)**.
 
-📖 1. Giới thiệu dự án
+## 1. Tổng quan kiến trúc & tính năng chính
 
-Trong bối cảnh bán lẻ hiện đại, việc bán hàng đa kênh (Cửa hàng vật lý, Shopee, TikTok, Lazada) gây ra nhiều thách thức như bán vượt số lượng tồn (overselling), sai lệch giá vốn (COGS) và dữ liệu tồn kho thiếu đồng bộ.
+* **Backend (`oism-backend`)**:
+  * Phân quyền theo vai trò (RBAC) với Spring Security (`OWNER`, `STAFF`, `CASHIER`).
+  * Hỗ trợ `CASHIER` xem tồn kho thời gian thực tại quầy POS (`GET /api/inventory/stock`) đồng thời giữ cô lập chặt chẽ (trả `403 Forbidden`) cho các endpoint nhạy cảm như sổ cái (`ledger`), phiếu nhập (`receipts`), điều chuyển kho (`transfers`) và kiểm kê (`stocktakes`).
+  * Tích hợp `UnifiedInventoryService` và Flyway migration (bao gồm `V3__uuid_inventory_docs.sql`) cùng cơ chế cô lập dữ liệu đa tenant.
+* **Frontend (`oism-fe`)**:
+  * Giao diện bán hàng tại quầy (`/pos`), cập nhật tồn kho trực tiếp, thanh toán đơn POS và các trang quản trị kho, đơn hàng và báo cáo.
 
-OISM là giải pháp phần mềm SaaS Multi-tenant chịu tải cao được thiết kế để giải quyết triệt để các vấn đề trên. Hệ thống cốt lõi sử dụng cơ chế Inventory Ledger (Sổ cái tồn kho Append-only), kết hợp với bộ tính toán Giá vốn bình quân gia quyền tự động, cơ chế khóa chống bán vượt (Anti-Oversell), và ứng dụng điểm bán hàng PWA POS.
+## 2. Cây thư mục dự án
 
-🛠 2. Công nghệ sử dụng
+```text
+BT-Lap-trinh-Java/
+├── README.md
+├── oism-backend/
+│   ├── pom.xml
+│   └── src/
+│       └── main/
+│           ├── java/com/oism/
+│           │   ├── OismApplication.java
+│           │   ├── application/
+│           │   │   └── service/
+│           │   │       └── UnifiedInventoryService.java
+│           │   ├── infrastructure/
+│           │   │   └── security/
+│           │   │       └── SecurityConfig.java
+│           │   └── presentation/
+│           │       ├── advice/
+│           │       │   └── ApiExceptionHandler.java
+│           │       └── controller/
+│           │           └── InventoryController.java
+│           └── resources/
+│               ├── application.yml # hoặc application.properties
+│               └── db/migration/
+│                   └── V3__uuid_inventory_docs.sql
+└── oism-fe/
+    ├── package.json
+    ├── package-lock.json
+    └── src/
+        ├── infrastructure/
+        │   ├── api/
+        │   │   ├── authApi.js
+        │   │   ├── inventoryApi.js
+        │   │   ├── orderApi.js
+        │   │   ├── productApi.js
+        │   │   └── reportApi.js
+        │   └── http/
+        │       └── axiosClient.js
+        └── presentation/
+            ├── components/pos/
+            │   ├── CartArea.jsx
+            │   ├── CartCheckoutModal.jsx
+            │   └── ProductArea.jsx
+            ├── pages/
+            │   ├── admin/
+            │   │   ├── ImportPage.jsx
+            │   │   ├── OrdersPage.jsx
+            │   │   ├── OverviewPage.jsx
+            │   │   ├── ProductPage.jsx
+            │   │   ├── ReportsPage.jsx
+            │   │   ├── SkuPage.jsx
+            │   │   ├── StocktakePage.jsx
+            │   │   └── WebhookSimulatorPage.jsx
+            │   ├── auth/
+            │   │   └── Register.jsx
+            │   └── pos/
+            │       └── PosPage.jsx
+            └── router/
+                └── router.jsx
+```
 
-Backend: .NET 8 Web API (Clean Architecture).
+*(Ghi chú: Cây thư mục trên tập trung vào cấu trúc chính của `oism-backend` và `oism-fe`; các file/thư mục phụ trong repo có thể mở rộng thêm theo từng module.)*
 
-Frontend: ReactJS (Admin Dashboard) & ReactJS PWA (POS App).
+## 3. Tạo môi trường và chạy dự án
 
-Database: PostgreSQL (EF Core Global Query Filters cho Data Isolation).
+### Yêu cầu hệ thống
 
-Real-time & Background: SignalR, Hangfire.
+* **JDK 21** (`java -version`)
+* **Maven** (hoặc IDE hỗ trợ Java/Maven như VS Code / IntelliJ IDEA)
+* **PostgreSQL** (mặc định chạy ở port `5432`)
+* **Node.js & npm** (`node -v`, `npm -v`)
+* **Git** (`git --version`)
 
-DevOps & Deployment: Docker, Docker Compose, GitHub Actions (CI/CD).
+### Bước 1: Cấu hình PostgreSQL
 
-Bảo mật: JWT Authentication, BCrypt/Argon2.
+1. Khởi động dịch vụ PostgreSQL.
+2. Tạo database (ví dụ `oism`) và kiểm tra thông tin kết nối (`url`, `username`, `password`) trong cấu hình backend (`oism-backend/src/main/resources/` hoặc biến môi trường).
+3. Khi backend khởi động, Flyway sẽ tự động chạy các migration script.
 
-🔥 3. Tính năng cốt lõi (Core Functional Requirements)
+### Bước 2: Chạy Backend (`oism-backend`)
 
-🏢 Module 1: Multi-tenant & Auth (FR-AUTH)
+Chạy lớp `com.oism.OismApplication` trong IDE hoặc qua Maven:
 
-Tạo và quản lý các cửa hàng độc lập (Tenant Isolation).
+```bash
+cd oism-backend
+mvn spring-boot:run
+```
 
-Xác thực người dùng (JWT) và Phân quyền RBAC (Owner, Staff, Cashier).
+Đợi đến khi ứng dụng khởi động hoàn tất (mặc định port `8080`) và không có lỗi biên dịch hay khởi tạo bean.
 
-📦 Module 2: Product & Inventory Ledger (FR-PROD & FR-INV)
+### Bước 3: Chạy Frontend (`oism-fe`)
 
-Quản lý danh mục, biến thể sản phẩm (SKU) và tự động tạo mã vạch (Barcode).
+Mở một terminal khác:
 
-Append-Only Inventory Ledger: Mọi thay đổi tồn kho (nhập, xuất, bán, kiểm kê, chuyển kho) đều được ghi vào sổ cái. Tuyệt đối cấm Update trực tiếp cột số lượng.
-
-💰 Module 3: Centralized Order & Anti-Oversell (FR-ORD & FR-RSE)
-
-Đồng bộ đơn hàng đa kênh về một Hub duy nhất với State Machine chặt chẽ.
-
-Anti-Oversell Engine: Tự động tính Available = On_hand - Reserved. Sử dụng Database Locking để khóa tồn kho, ngăn chặn bán âm.
-
-Tự động tính lại giá vốn hàng bán (Weighted Average Cost) mỗi khi nhập hàng.
-
-🛒 Module 4: Counter Sales PWA POS (FR-POS)
-
-Giao diện bán hàng tại quầy siêu tốc, tối ưu cho quét mã vạch và phím tắt.
-
-Hỗ trợ in hóa đơn tự động (Browser Print API) và thanh toán QR.
-
-📊 Module 5: Simulator & Reports (FR-SIM & FR-REP)
-
-E-commerce Webhook Simulator: Công cụ giả lập bắn đơn từ Shopee/TikTok để test chịu tải.
-
-Báo cáo doanh thu, lợi nhuận gộp (Gross Profit) và cảnh báo sắp hết hàng.
-
-🚀 4. Khởi tạo dự án (Project Setup)
-
-Dự án được cấu trúc theo dạng Monorepo. Dưới đây là các lệnh để cài đặt môi trường.
-
-Cài đặt Backend (.NET 8 Clean Architecture)
-
-mkdir backend && cd backend
-dotnet new sln -n OISM
-dotnet new webapi -n OISM.API
-dotnet new classlib -n OISM.Application
-dotnet new classlib -n OISM.Domain
-dotnet new classlib -n OISM.Infrastructure
-dotnet sln add OISM.API/OISM.API.csproj
-dotnet sln add OISM.Application/OISM.Application.csproj
-dotnet sln add OISM.Domain/OISM.Domain.csproj
-dotnet sln add OISM.Infrastructure/OISM.Infrastructure.csproj
-
-
-Cài đặt Frontend (ReactJS Admin & POS)
-
-npm create vite@latest frontend-admin -- --template react-ts
-npm create vite@latest frontend-pos -- --template react-ts
-cd frontend-admin
+```bash
+cd oism-fe
 npm install
-npm install axios react-router-dom zustand tailwindcss
+npm run dev
+```
 
+Truy cập địa chỉ frontend được hiển thị trong terminal (thường là `http://localhost:5173`).
 
-👥 5. Đội ngũ phát triển
+## 4. Quy trình kiểm thử (Verification Checklist)
 
-Dự án được thực hiện bởi nhóm gồm 7 thành viên (4 Frontend, 3 Backend) áp dụng quy trình Agile/Scrum.
+1. **Quyền xem tồn kho & bán hàng POS (`CASHIER`)**:
+   * Đăng nhập tài khoản `cashier.alpha@oism.vn`, vào `/pos`, bấm **↻ Cập nhật tồn kho**.
+   * Kiểm tra tồn kho chi nhánh (ví dụ `NUOC-500`), thêm vào giỏ và thanh toán một đơn POS.
+   * Xác nhận đơn tạo thành công và số lượng tồn kho cập nhật đúng.
+2. **Chặn quyền truy cập endpoint nhạy cảm (`403`)**:
+   * Với phiên của `cashier.alpha@oism.vn`, kiểm tra các endpoint/chức năng nhạy cảm (`ledger`, `receipts`, `transfers`, `stocktakes`) đều bị từ chối với mã `403`.
+3. **Cô lập dữ liệu đa tenant**:
+   * Đối chiếu dữ liệu giữa các tenant (ví dụ `alpha` và `beta`) để đảm bảo không hiển thị hoặc thao tác chéo dữ liệu.
+4. **Đối chiếu số liệu & quyền quản trị (`OWNER` / `STAFF`)**:
+   * Đăng nhập `owner.alpha@oism.vn` (hoặc `STAFF`) để kiểm tra lại tồn kho sau đơn POS và các chức năng quản trị.
 
-BE 1, 2, 3: Xử lý hệ thống lõi (.NET 8), Anti-Oversell Database Locking, và luồng Inventory Ledger.
-
-FE 1, 2, 3, 4: Phát triển Admin Dashboard và hệ thống PWA POS bán hàng tại quầy.
-
-⚙️ 6. Triển khai nhanh (Deployment)
-
-Hệ thống cung cấp sẵn file docker-compose.yml để chạy toàn bộ dịch vụ chỉ với 1 lệnh duy nhất:
-
-docker-compose up -d --build
-
-
-API Swagger: http://localhost:5000/swagger
-
-Admin Web: http://localhost:3000
-
-POS Web: http://localhost:3001
