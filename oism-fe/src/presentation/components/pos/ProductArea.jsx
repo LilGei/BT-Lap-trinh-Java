@@ -1,14 +1,17 @@
 import { useMemo, useRef, useState } from "react";
 import ProductCard from "./ProductCard";
-import mockProducts from "./mockProducts";
 import "@/presentation/styles/ProductArea.css";
 
-const categories = [
-  "All Products",
-  ...new Set(mockProducts.map((product) => product.category)),
-];
+
 
 function ProductArea({ products, cartItems, onAddProduct }) {
+  const categories = useMemo(
+    () => [
+      "All Products",
+      ...new Set(products.map((product) => product.category).filter(Boolean)),
+    ],
+    [products]
+  );
   const [keyword, setKeyword] = useState("");
   const [activeCategory, setActiveCategory] = useState("All Products");
   const [addMessage, setAddMessage] = useState("");

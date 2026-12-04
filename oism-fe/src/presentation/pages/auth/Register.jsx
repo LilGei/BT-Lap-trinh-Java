@@ -27,8 +27,14 @@ const Register = () => {
   const handleRegister = async (e) => {
     e.preventDefault();
 
-    if (formData.password.length < 6) {
-      alert("Mật khẩu phải có ít nhất 6 ký tự!");
+    const tenantCode = formData.username.trim();
+    if (!/^[A-Za-z0-9][A-Za-z0-9-]{2,49}$/.test(tenantCode)) {
+      alert("Mã cửa hàng (Tenant Code) chỉ gồm chữ không dấu, số, dấu gạch ngang (-) và dài 3–50 ký tự!");
+      return;
+    }
+
+    if (formData.password.length < 8) {
+      alert("Mật khẩu phải có ít nhất 8 ký tự!");
       return;
     }
 
@@ -40,22 +46,23 @@ const Register = () => {
     setLoading(true);
     try {
       await authApi.register({
-        username: formData.username.trim(),
+        tenantCode,
         email: formData.email.trim(),
         fullName: formData.fullName.trim(),
         phone: formData.phone.trim(),
-        storeName: formData.storeName.trim(),
+        storeName: formData.storeName.trim() || tenantCode,
         role: formData.role,
         password: formData.password,
       });
 
-      alert("Đăng ký tài khoản thành công! Vui lòng đăng nhập.");
+      alert("Đăng ký cửa hàng thành công! Vui lòng đăng nhập.");
       navigate("/login");
     } catch (err) {
       const errorMsg =
+        err?.response?.data?.error ||
         err?.response?.data?.message ||
         err?.message ||
-        "Đăng ký thất bại. Username hoặc Email có thể đã tồn tại!";
+        "Đăng ký thất bại. Mã cửa hàng hoặc Email có thể đã tồn tại!";
       alert(errorMsg);
     } finally {
       setLoading(false);
@@ -69,10 +76,10 @@ const Register = () => {
         <form onSubmit={handleRegister}>
           <div className="form-grid">
             <div className="form-group">
-              <label>Username *</label>
+              <label>Mã cửa hàng (Tenant Code) *</label>
               <input
                 name="username"
-                placeholder="VD: owner_q1"
+                placeholder="VD: alpha-store (chữ không dấu, số, dấu -)"
                 value={formData.username}
                 onChange={handleChange}
                 required
@@ -92,7 +99,7 @@ const Register = () => {
             </div>
 
             <div className="form-group">
-              <label>Họ và tên *</label>
+              <label>Họ và tên chủ cửa hàng *</label>
               <input
                 name="fullName"
                 placeholder="Nguyễn Văn A"
@@ -114,12 +121,13 @@ const Register = () => {
             </div>
 
             <div className="form-group">
-              <label>Tên cửa hàng / Chi nhánh</label>
+              <label>Tên cửa hàng hiển thị *</label>
               <input
                 name="storeName"
-                placeholder="OISM Retail Quận 1"
+                placeholder="Alpha Store"
                 value={formData.storeName}
                 onChange={handleChange}
+                required
               />
             </div>
 
@@ -132,17 +140,15 @@ const Register = () => {
                 onChange={handleChange}
               >
                 <option value="OWNER">Chủ cửa hàng (OWNER)</option>
-                <option value="STAFF">Nhân viên Kho (STAFF)</option>
-                <option value="CASHIER">Thu ngân POS (CASHIER)</option>
               </select>
             </div>
 
             <div className="form-group">
-              <label>Password *</label>
+              <label>Mật khẩu (tối thiểu 8 ký tự) *</label>
               <input
                 type="password"
                 name="password"
-                placeholder="Tối thiểu 6 ký tự"
+                placeholder="Tối thiểu 8 ký tự"
                 value={formData.password}
                 onChange={handleChange}
                 required
@@ -150,7 +156,7 @@ const Register = () => {
             </div>
 
             <div className="form-group">
-              <label>Repeat Password *</label>
+              <label>Nhập lại mật khẩu *</label>
               <input
                 type="password"
                 name="repeatPassword"

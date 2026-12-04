@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import orderApi from "@/infrastructure/api/orderApi";
 import formatMoney from "./formatMoney";
 import "@/presentation/styles/CartCheckoutModal.css";
 
@@ -16,6 +17,7 @@ function CartCheckoutModal({
   total,
   selectedCustomer,
   shopInfo,
+  branchId,
   onPaymentComplete,
   onClose,
 }) {
@@ -24,6 +26,8 @@ function CartCheckoutModal({
   const [cashReceived, setCashReceived] = useState(String(total));
   const [orderNumber, setOrderNumber] = useState("");
   const [orderDateTime, setOrderDateTime] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState("");
 
   const cashReceivedAmount = Number(cashReceived) || 0;
   const canConfirmCash =
@@ -38,47 +42,82 @@ function CartCheckoutModal({
 
   useEffect(() => {
     const handleKeyDown = (event) => {
-      if (event.key === "Escape") handleClose();
+      if (event.key === "Escape" && !submitting) handleClose();
     };
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [handleClose]);
+  }, [handleClose, submitting]);
 
-  const confirmPayment = () => {
-    const completedAt = new Date();
-    const completedOrderNumber = `POS-${completedAt.getTime()}`;
+  const confirmPayment = async () => {
+    if (!branchId) {
+      setSubmitError("Vui lòng chọn chi nhánh bán hàng trước khi thanh toán.");
+      return;
+    }
 
-    onPaymentComplete({
-      id: completedOrderNumber,
-      createdAt: completedAt.toISOString(),
-      customer: {
-        name: selectedCustomer.name,
-        phone: selectedCustomer.phone,
-      },
-      items: items.map(({ id, name, sku, price, quantity }) => ({
-        id,
-        name,
-        sku,
-        price,
-        quantity,
-      })),
-      subtotal,
-      vat,
-      discount,
-      total,
-      paymentMethod,
-    });
-    setOrderNumber(completedOrderNumber);
-    setOrderDateTime(completedAt.toISOString());
-    setCheckoutStatus("complete");
+    setSubmitting(true);
+    setSubmitError("");
+
+    try {
+      const apiMethod = paymentMethod === "cash" ? "CASH" : "QR_TRANSFER";
+      const response = await orderApi.checkoutPos({
+        branchId,
+        customerName: selectedCustomer?.name || "Walk-in Customer",
+        customerPhone: selectedCustomer?.phone || null,
+        paymentMethod: apiMethod,
+        discount,
+        items: items.map((item) => ({
+          skuId: item.id,
+          quantity: item.quantity,
+        })),
+      });
+
+      const created = response?.data ?? response;
+      const completedAt = created?.createdAt || new Date().toISOString();
+      const completedOrderNumber =
+        created?.orderCode || created?.id || `POS-${Date.now()}`;
+
+      onPaymentComplete({
+        id: completedOrderNumber,
+        createdAt: completedAt,
+        customer: {
+          name: selectedCustomer?.name || "Walk-in Customer",
+          phone: selectedCustomer?.phone || "",
+        },
+        items: items.map(({ id, name, sku, price, quantity }) => ({
+          id,
+          name,
+          sku,
+          price,
+          quantity,
+        })),
+        subtotal,
+        vat,
+        discount,
+        total: Number(created?.totalAmount ?? total),
+        paymentMethod,
+      });
+
+      setOrderNumber(completedOrderNumber);
+      setOrderDateTime(completedAt);
+      setCheckoutStatus("complete");
+    } catch (err) {
+      const msg =
+        err?.response?.data?.message ||
+        err?.response?.data?.error ||
+        err?.message ||
+        "Thanh toán thất bại.";
+      setSubmitError(msg);
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
     <div
       className="pos-checkout-overlay"
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget) handleClose();
+        if (event.target === event.currentTarget && !submitting) handleClose();
       }}
     >
       <section
@@ -98,6 +137,7 @@ function CartCheckoutModal({
                 type="button"
                 className="pos-checkout-close"
                 onClick={handleClose}
+                disabled={submitting}
                 aria-label="Đóng cửa sổ thanh toán"
               >
                 ×
@@ -138,25 +178,8 @@ function CartCheckoutModal({
                     <path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 14h2v6h-2zM14 18h2v2h-2z" />
                   </svg>
                 </span>
-                <strong>QR / Ví điện tử</strong>
+                <strong>QR / Chuyển khoản</strong>
                 <small>Quét mã thanh toán</small>
-              </button>
-              <button
-                type="button"
-                className={`pos-payment-method ${
-                  paymentMethod === "card" ? "active" : ""
-                }`}
-                onClick={() => setPaymentMethod("card")}
-                aria-pressed={paymentMethod === "card"}
-              >
-                <span className="pos-payment-icon card" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" fill="none">
-                    <rect x="3" y="5" width="18" height="14" rx="2" />
-                    <path d="M3 10h18M7 15h4" />
-                  </svg>
-                </span>
-                <strong>Thẻ</strong>
-                <small>Qua thiết bị POS</small>
               </button>
             </fieldset>
 
@@ -189,11 +212,6 @@ function CartCheckoutModal({
                         type="button"
                         key={label}
                         onClick={() => setCashReceived(String(amount))}
-                        aria-label={
-                          label === "Đủ tiền"
-                            ? `Điền đủ ${formatMoney(total)}`
-                            : `Điền ${label}`
-                        }
                       >
                         {label}
                       </button>
@@ -214,35 +232,16 @@ function CartCheckoutModal({
               )}
               {paymentMethod === "qr" && (
                 <div className="pos-payment-placeholder">
-                  <span className="pos-qr-illustration" aria-hidden="true">
-                    <svg viewBox="0 0 64 64" fill="none">
-                      <path d="M5 5h20v20H5zM39 5h20v20H39zM5 39h20v20H5z" />
-                      <path d="M12 12h6v6h-6zM46 12h6v6h-6zM12 46h6v6h-6zM39 35h7v7h-7zM50 35h9v5h-9zM35 48h7v11h-7zM48 47h4v4h-4zM55 48h4v11h-4z" />
-                    </svg>
-                  </span>
                   <div>
-                    <strong>Mã QR thanh toán</strong>
-                    <p>Mã QR sẽ được tạo khi kết nối cổng thanh toán.</p>
+                    <strong>Thanh toán chuyển khoản / QR</strong>
+                    <p>Xác nhận khi khách đã chuyển khoản đủ {formatMoney(total)}.</p>
                   </div>
-                  <span className="pos-demo-label">Mô phỏng</span>
                 </div>
               )}
-              {paymentMethod === "card" && (
-                <div className="pos-card-instructions">
-                  <span className="pos-card-terminal" aria-hidden="true">
-                    <svg viewBox="0 0 24 24" fill="none">
-                      <rect x="5" y="2.5" width="14" height="19" rx="2" />
-                      <path d="M8 6h8M9 17h6M10 10h4" />
-                    </svg>
-                  </span>
-                  <div>
-                    <strong>Thanh toán qua thiết bị POS</strong>
-                    <p>
-                      Kết nối thiết bị để nhận trạng thái giao dịch. Bản demo
-                      không xử lý thông tin thẻ thật.
-                    </p>
-                  </div>
-                </div>
+              {submitError && (
+                <p className="pos-payment-hint error" role="alert" style={{ marginTop: 10 }}>
+                  {submitError}
+                </p>
               )}
             </div>
 
@@ -251,16 +250,17 @@ function CartCheckoutModal({
                 type="button"
                 className="pos-checkout-cancel"
                 onClick={handleClose}
+                disabled={submitting}
               >
                 Quay lại
               </button>
               <button
                 type="button"
                 className="pos-checkout-confirm"
-                disabled={paymentMethod === "cash" && !canConfirmCash}
+                disabled={submitting || (paymentMethod === "cash" && !canConfirmCash)}
                 onClick={confirmPayment}
               >
-                Xác nhận thanh toán
+                {submitting ? "Đang xử lý..." : "Xác nhận thanh toán"}
               </button>
             </footer>
           </>
@@ -269,24 +269,12 @@ function CartCheckoutModal({
             <header className="pos-checkout-success">
               <span aria-hidden="true">✓</span>
               <h2 id="pos-checkout-title">Thanh toán thành công</h2>
-              <p>Giao dịch đã được ghi nhận trong bản mô phỏng.</p>
+              <p>Đơn hàng đã được trừ tồn kho và ghi nhận vào hệ thống.</p>
             </header>
             <div className="pos-receipt">
               <div className="pos-receipt-brand">
                 <strong>{shopInfo.name || "OISM POS"}</strong>
                 <span>HÓA ĐƠN BÁN HÀNG</span>
-                {shopInfo.address && (
-                  <small className="pos-receipt-shop-detail">
-                    {shopInfo.address}
-                  </small>
-                )}
-                {(shopInfo.phone || shopInfo.email) && (
-                  <small className="pos-receipt-shop-detail">
-                    {[shopInfo.phone, shopInfo.email]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </small>
-                )}
               </div>
               <div className="pos-receipt-meta">
                 <span>Mã đơn</span>
@@ -315,10 +303,6 @@ function CartCheckoutModal({
                   <span>Tạm tính</span>
                   <span>{formatMoney(subtotal)}</span>
                 </div>
-                <div>
-                  <span>VAT (10%)</span>
-                  <span>{formatMoney(vat)}</span>
-                </div>
                 {discount > 0 && (
                   <div>
                     <span>Giảm giá</span>
@@ -331,12 +315,7 @@ function CartCheckoutModal({
                 </div>
               </div>
               <p className="pos-receipt-payment">
-                Thanh toán:{" "}
-                {paymentMethod === "cash"
-                  ? "Tiền mặt"
-                  : paymentMethod === "qr"
-                  ? "QR / Ví điện tử"
-                  : "Thẻ"}
+                Thanh toán: {paymentMethod === "cash" ? "Tiền mặt" : "QR / Chuyển khoản"}
               </p>
               <p className="pos-receipt-thanks">Cảm ơn quý khách!</p>
             </div>

@@ -111,9 +111,9 @@ export const router = createBrowserRouter([
   {
     path: "/pos",
     element: (
-      <ProtectedRoute allowedRoles={POS_ROLES}>
+      <AdminLayoutWrapper allowedRoles={POS_ROLES}>
         <PosPage />
-      </ProtectedRoute>
+      </AdminLayoutWrapper>
     ),
   },
 

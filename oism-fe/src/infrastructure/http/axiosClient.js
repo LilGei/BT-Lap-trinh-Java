@@ -8,7 +8,8 @@ const axiosClient = axios.create({
   },
 });
 
-// Tự động gắn Bearer Token trước khi gửi request
+let isRedirectingToLogin = false;
+
 axiosClient.interceptors.request.use(
   (config) => {
     const token = tokenStorage.getToken();
@@ -20,13 +21,16 @@ axiosClient.interceptors.request.use(
   (error) => Promise.reject(error)
 );
 
-// Xử lý lỗi chung khi Backend trả về
 axiosClient.interceptors.response.use(
   (response) => response.data,
   (error) => {
-    if (error.response?.status === 401) {
+    const url = error.config?.url || '';
+    const isAuthRequest = url.includes('/auth/login') || url.includes('/auth/register');
+    const isLoginPage = window.location.pathname.includes('login');
+    if (error.response?.status === 401 && !isAuthRequest && !isLoginPage && !isRedirectingToLogin) {
+      isRedirectingToLogin = true;
       tokenStorage.clearSession();
-      window.location.href = '/login';
+      window.location.replace('/login');
     }
     return Promise.reject(error);
   }

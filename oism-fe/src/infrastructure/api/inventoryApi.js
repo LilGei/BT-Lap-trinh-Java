@@ -1,129 +1,56 @@
 import axiosClient from "@/infrastructure/http/axiosClient";
 
 const inventoryApi = {
-  // ==========================================
-  // 1. BRANCHES - CHI NHÁNH / KHO
-  // ==========================================
-
-  getBranches: () =>
-    axiosClient.get("/branches"),
-
-  createBranch: (data) =>
-    axiosClient.post("/branches", data),
-
+  getBranches: () => axiosClient.get("/branches"),
+  getBranchById: (id) => axiosClient.get(`/branches/${id}`),
+  createBranch: (data) => axiosClient.post("/branches", data),
+  updateBranch: (id, data) => axiosClient.put(`/branches/${id}`, data),
   toggleBranchActive: (id, value) =>
-    axiosClient.patch(`/branches/${id}/active`, null, {
-      params: { value },
-    }),
+    axiosClient.patch(`/branches/${id}/active`, null, { params: { value } }),
 
-  // ==========================================
-  // 2. SUPPLIERS - NHÀ CUNG CẤP
-  // ==========================================
+  getSuppliers: () => axiosClient.get("/suppliers").catch(() => [{ id: "NCC-DEFAULT", name: "Nhà cung cấp mặc định" }]),
+  createSupplier: (data) => axiosClient.post("/suppliers", data),
+  updateSupplier: (id, data) => axiosClient.put(`/suppliers/${id}`, data),
 
-  getSuppliers: () =>
-    axiosClient.get("/suppliers"),
-
-  createSupplier: (data) =>
-    axiosClient.post("/suppliers", data),
-
-  updateSupplier: (id, data) =>
-    axiosClient.put(`/suppliers/${id}`, data),
-
-  // ==========================================
-  // 3. VARIANTS / SKU
-  // ==========================================
-
-  getVariants: (params = {}) =>
-    axiosClient.get("/variants/search", { params }),
-
-  // ==========================================
-  // 4. PURCHASE RECEIPTS - PHIẾU NHẬP
-  // ==========================================
+  getVariants: (params = {}) => axiosClient.get("/variants/search", { params }),
 
   getPurchaseReceipts: (params = {}) =>
-    axiosClient.get("/purchase-receipts", { params }),
-
+    axiosClient.get("/inventory/receipts", { params }),
   getPurchaseReceiptById: (id) =>
-    axiosClient.get(`/purchase-receipts/${id}`),
-
+    axiosClient.get(`/inventory/receipts/${id}`),
   createPurchaseReceipt: (data) =>
-    axiosClient.post("/purchase-receipts", data),
-
+    axiosClient.post("/inventory/receipts", data),
   confirmPurchaseReceipt: (id) =>
-    axiosClient.post(`/purchase-receipts/${id}/confirm`),
-
+    axiosClient.post(`/inventory/receipts/${id}/confirm`),
   cancelPurchaseReceipt: (id) =>
-    axiosClient.post(`/purchase-receipts/${id}/cancel`),
+    axiosClient.post(`/inventory/receipts/${id}/cancel`),
 
-  // ==========================================
-  // 5. INVENTORY STOCK - TỒN KHO
-  // ==========================================
+  getTransfers: () => axiosClient.get("/inventory/transfers"),
+  getTransferById: (id) => axiosClient.get(`/inventory/transfers/${id}`),
+  createTransfer: (data) => axiosClient.post("/inventory/transfers", data),
+  dispatchTransfer: (id) => axiosClient.post(`/inventory/transfers/${id}/dispatch`),
+  shipTransfer: (id) => axiosClient.post(`/inventory/transfers/${id}/dispatch`),
+  receiveTransfer: (id) => axiosClient.post(`/inventory/transfers/${id}/receive`),
+  cancelTransfer: (id) => axiosClient.post(`/inventory/transfers/${id}/cancel`),
+
+  getStocktakes: () => axiosClient.get("/inventory/stocktakes"),
+  getStocktakeById: (id) => axiosClient.get(`/inventory/stocktakes/${id}`),
+  createStocktake: (data) => axiosClient.post("/inventory/stocktakes", data),
+  saveStocktakeCounts: (id, counts) =>
+    axiosClient.put(`/inventory/stocktakes/${id}/counts`, counts),
+  completeStocktake: (id) =>
+    axiosClient.post(`/inventory/stocktakes/${id}/complete`),
+  deleteStocktake: (id) =>
+    axiosClient.delete(`/inventory/stocktakes/${id}`),
 
   getInventoryStock: (params = {}) =>
     axiosClient.get("/inventory/stock", { params }),
-
-  // ==========================================
-  // 6. STOCK TRANSFERS - ĐIỀU CHUYỂN KHO
-  // ==========================================
-
-  getTransfers: (params = {}) =>
-    axiosClient.get("/stock-transfers", { params }),
-
-  getTransferById: (id) =>
-    axiosClient.get(`/stock-transfers/${id}`),
-
-  createTransfer: (data) =>
-    axiosClient.post("/stock-transfers", data),
-
-  shipTransfer: (id) =>
-    axiosClient.post(`/stock-transfers/${id}/ship`),
-
-  receiveTransfer: (id) =>
-    axiosClient.post(`/stock-transfers/${id}/receive`),
-
-  cancelTransfer: (id) =>
-    axiosClient.post(`/stock-transfers/${id}/cancel`),
-
-  // ==========================================
-  // 7. STOCKTAKES - KIỂM KÊ
-  // ==========================================
-
-  getStocktakes: (params = {}) =>
-    axiosClient.get("/stocktakes", { params }),
-
-  getStocktakeById: (id) =>
-    axiosClient.get(`/stocktakes/${id}`),
-
-  createStocktake: (data) =>
-    axiosClient.post("/stocktakes", data),
-
-  updateStocktakeCounts: (id, data) =>
-    axiosClient.put(`/stocktakes/${id}/counts`, data),
-
-  completeStocktake: (id) =>
-    axiosClient.post(`/stocktakes/${id}/complete`),
-
-  deleteStocktake: (id) =>
-    axiosClient.delete(`/stocktakes/${id}`),
-
-  // ==========================================
-  // 8. INVENTORY LEDGER - SỔ KHO
-  // ==========================================
-
   getInventoryLedger: (params = {}) =>
     axiosClient.get("/inventory/ledger", { params }),
-
-  // ==========================================
-  // 9. INVENTORY ALERT - CẢNH BÁO TỒN KHO
-  // ==========================================
-
+  getLedger: (params = {}) =>
+    axiosClient.get("/inventory/ledger", { params }),
   getLowStockAlerts: (params = {}) =>
-    axiosClient.get("/inventory/stock", {
-      params: {
-        ...params,
-        lowStockOnly: true,
-      },
-    }),
+    axiosClient.get("/reports/low-stock", { params }),
 };
 
 export default inventoryApi;

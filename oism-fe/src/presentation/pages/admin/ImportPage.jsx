@@ -11,8 +11,14 @@ const getErrorMessage = (error) =>
 const formatMoney = (value) =>
   Number(value || 0).toLocaleString("vi-VN") + " đ";
 
-const getSkuLabel = (sku) =>
-  sku?.skuCode || sku?.code || sku?.sku || sku?.name || sku?.id || "SKU";
+const getSkuLabel = (sku) => {
+  const code = sku?.skuCode || sku?.code || sku?.sku || "";
+  const prodName = sku?.productName || sku?.name || "";
+  if (code && prodName && code !== prodName) {
+    return `${code} — ${prodName}`;
+  }
+  return code || prodName || sku?.id || "SKU";
+};
 
 const getBranchLabel = (branch) =>
   branch?.name || branch?.code || branch?.id || "Chi nhánh";
@@ -53,6 +59,18 @@ const getStatusStyle = (status) => {
   return styles[status] || styles.DRAFT;
 };
 
+const flattenSkusFromProducts = (prodList = []) =>
+  prodList.flatMap((prod) =>
+    (prod.variants || []).map((v, idx) => ({
+      ...v,
+      id: v.id ?? `${prod.id}-${idx}`,
+      productId: v.productId ?? prod.id,
+      productName: v.productName ?? prod.name ?? "",
+      skuCode: v.skuCode ?? v.sku ?? v.code ?? "",
+      barcode: v.barcodes?.[0]?.code ?? v.barcode ?? "",
+    }))
+  );
+
 function ImportPage() {
   const [branches, setBranches] = useState([]);
   const [suppliers, setSuppliers] = useState([]);
@@ -84,14 +102,20 @@ function ImportPage() {
       inventoryApi.getBranches(),
       inventoryApi.getSuppliers(),
       productApi.getSkus(),
+      productApi.getProducts(),
       inventoryApi.getPurchaseReceipts({
         page: 0,
         size: 20,
       }),
     ]);
 
-    const [branchResult, supplierResult, skuResult, receiptResult] =
-      results;
+    const [
+      branchResult,
+      supplierResult,
+      skuResult,
+      productResult,
+      receiptResult,
+    ] = results;
 
     const errors = [];
 
@@ -127,25 +151,52 @@ function ImportPage() {
       );
     } else {
       setSuppliers([]);
-      setSupplierId("");
-      errors.push(
-        "Nhà cung cấp: " + getErrorMessage(supplierResult.reason)
-      );
+      setSupplierId((current) => current || "DEFAULT_SUPPLIER");
     }
 
-    if (skuResult.status === "fulfilled") {
-      const list = extractList(skuResult.value);
+    const directSkus =
+      skuResult.status === "fulfilled"
+        ? extractList(skuResult.value)
+        : [];
+    const prodList =
+      productResult.status === "fulfilled"
+        ? extractList(productResult.value)
+        : [];
+    const flatSkus = flattenSkusFromProducts(prodList);
 
-      setSkus(list);
+    const mergedSkus = [...flatSkus];
+    for (const item of directSkus) {
+      const itemCode = String(
+        item.skuCode || item.sku || item.code || ""
+      ).toLowerCase();
+      const exists = mergedSkus.some(
+        (m) =>
+          (m.id && item.id && String(m.id) === String(item.id)) ||
+          (itemCode &&
+            String(m.skuCode || m.sku || m.code || "").toLowerCase() ===
+              itemCode)
+      );
+      if (!exists) {
+        mergedSkus.push({
+          ...item,
+          barcode: item.barcodes?.[0]?.code ?? item.barcode ?? "",
+        });
+      }
+    }
+
+    if (mergedSkus.length > 0) {
+      setSkus(mergedSkus);
       setSkuId((current) =>
-        list.some((sku) => String(sku.id) === String(current))
+        mergedSkus.some((sku) => String(sku.id) === String(current))
           ? current
-          : list[0]?.id || ""
+          : mergedSkus[0]?.id || ""
       );
     } else {
       setSkus([]);
       setSkuId("");
-      errors.push("SKU: " + getErrorMessage(skuResult.reason));
+      if (skuResult.status === "rejected" && productResult.status === "rejected") {
+        errors.push("SKU: " + getErrorMessage(skuResult.reason));
+      }
     }
 
     if (receiptResult.status === "fulfilled") {
@@ -203,7 +254,11 @@ function ImportPage() {
     const newItem = {
       localId: `${Date.now()}-${Math.random()}`,
       skuId: selectedSku.id,
-      skuCode: getSkuLabel(selectedSku),
+      skuCode:
+        selectedSku.skuCode ||
+        selectedSku.code ||
+        selectedSku.sku ||
+        getSkuLabel(selectedSku),
       quantity: qty,
       unitPrice: price,
     };
@@ -228,24 +283,17 @@ function ImportPage() {
       return;
     }
 
-    if (!supplierId) {
-      setError("Vui lòng chọn nhà cung cấp.");
-      return;
-    }
-
     if (items.length === 0) {
       setError("Phiếu nhập chưa có sản phẩm.");
       return;
     }
 
-    /*
-     * Payload tạm thời.
-     * Cần đối chiếu ReceiptRequest trong DTO Backend
-     * trước khi tích hợp chính thức.
-     */
     const payload = {
       branchId,
-      supplierId,
+      supplierId:
+        supplierId && supplierId !== "DEFAULT_SUPPLIER"
+          ? supplierId
+          : null,
       code: `PN${Date.now()}`,
       note: note.trim(),
       items: items.map((item) => ({
@@ -370,19 +418,24 @@ function ImportPage() {
           </div>
 
           <div style={styles.field}>
-            <label style={styles.label}>Nhà cung cấp *</label>
+            <label style={styles.label}>Nhà cung cấp</label>
             <select
               value={supplierId}
               onChange={(e) => setSupplierId(e.target.value)}
               style={styles.input}
               disabled={loading}
             >
-              <option value="">-- Chọn nhà cung cấp --</option>
-              {suppliers.map((supplier) => (
-                <option key={supplier.id} value={supplier.id}>
-                  {getSupplierLabel(supplier)}
+              {suppliers.length === 0 ? (
+                <option value="DEFAULT_SUPPLIER">
+                  Nhà cung cấp mặc định
                 </option>
-              ))}
+              ) : (
+                suppliers.map((supplier) => (
+                  <option key={supplier.id} value={supplier.id}>
+                    {getSupplierLabel(supplier)}
+                  </option>
+                ))
+              )}
             </select>
           </div>
 
@@ -526,13 +579,7 @@ function ImportPage() {
           <button
             type="button"
             onClick={handleCreateReceipt}
-            disabled={
-              saving ||
-              loading ||
-              items.length === 0 ||
-              !branchId ||
-              !supplierId
-            }
+            disabled={saving || loading || items.length === 0 || !branchId}
             style={styles.primaryButton}
           >
             {saving ? "Đang lưu..." : "Lưu phiếu nhập"}

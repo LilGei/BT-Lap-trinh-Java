@@ -68,8 +68,8 @@ function ProductPage() {
 
     const payload = {
       name: ten.trim(),
-      categoryId: Number(categoryId),
-      brandId: Number(brandId),
+      categoryId: categoryId || null,
+      brandId: brandId || null,
     };
 
     setSubmitting(true);

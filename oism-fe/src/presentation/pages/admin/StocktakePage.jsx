@@ -793,7 +793,7 @@ function StocktakePage() {
               totalCounted === 0
             }
           >
-            Kiểm tra dữ liệu
+            Tạo phiếu kiểm kê
           </button>
         </div>
 

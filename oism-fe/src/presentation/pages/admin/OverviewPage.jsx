@@ -1,134 +1,154 @@
-
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import reportApi from "@/infrastructure/api/reportApi";
+import orderApi from "@/infrastructure/api/orderApi";
+import inventoryApi from "@/infrastructure/api/inventoryApi";
+import { productApi, extractList } from "@/infrastructure/api/productApi";
 import "@/presentation/styles/OverviewPage.css";
 
-const revenueData = [
-  { label: "T2", revenue: 35, orders: 18 },
-  { label: "T3", revenue: 52, orders: 25 },
-  { label: "T4", revenue: 43, orders: 21 },
-  { label: "T5", revenue: 68, orders: 32 },
-  { label: "T6", revenue: 58, orders: 28 },
-  { label: "T7", revenue: 85, orders: 40 },
-  { label: "CN", revenue: 72, orders: 35 },
-];
-
-const recentOrders = [
-  {
-    id: "ORD-00128",
-    customer: "Khách hàng POS",
-    channel: "POS",
-    date: "12/11/2026",
-    amount: 1250000,
-    status: "Hoàn thành",
-  },
-  {
-    id: "ORD-00127",
-    customer: "Nguyễn Minh Anh",
-    channel: "Website",
-    date: "12/11/2026",
-    amount: 850000,
-    status: "Chờ xử lý",
-  },
-  {
-    id: "ORD-00126",
-    customer: "Trần Quốc Bảo",
-    channel: "POS",
-    date: "11/11/2026",
-    amount: 2400000,
-    status: "Đang giao",
-  },
-  {
-    id: "ORD-00125",
-    customer: "Lê Hoàng Nam",
-    channel: "Website",
-    date: "10/11/2026",
-    amount: 620000,
-    status: "Đã hủy",
-  },
-];
-
 const formatMoney = (amount) =>
-  new Intl.NumberFormat("vi-VN").format(amount) + "đ";
+  new Intl.NumberFormat("vi-VN").format(Number(amount ?? 0)) + "đ";
+
+const STATUS_LABELS = {
+  RESERVED: { label: "Chờ xử lý", cls: "pending" },
+  CONFIRMED: { label: "Đã xác nhận", cls: "shipping" },
+  COMPLETED: { label: "Hoàn thành", cls: "completed" },
+  CANCELLED: { label: "Đã hủy", cls: "cancelled" },
+};
 
 function OverviewPage() {
-  const [period, setPeriod] = useState("7 ngày qua");
+  const [period, setPeriod] = useState("7");
+  const [grossProfit, setGrossProfit] = useState({ netRevenue: 0, grossProfit: 0, totalOrders: 0 });
+  const [orders, setOrders] = useState([]);
+  const [productsCount, setProductsCount] = useState(0);
+  const [stocks, setStocks] = useState([]);
+  const [lowStockCount, setLowStockCount] = useState(0);
+
+  const loadOverview = useCallback(async () => {
+    try {
+      const days = Number(period);
+      const from = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+      const [gpRes, ordRes, prodRes, stockRes, lowRes] = await Promise.all([
+        reportApi.getGrossProfit({ from }).catch(() => ({})),
+        orderApi.getOrders({ limit: 200 }).catch(() => []),
+        productApi.getProducts().catch(() => []),
+        inventoryApi.getInventoryStock().catch(() => []),
+        reportApi.getLowStock().catch(() => []),
+      ]);
+      const gp = gpRes?.data ?? gpRes ?? {};
+      setGrossProfit({
+        netRevenue: Number(gp.netRevenue ?? 0),
+        grossProfit: Number(gp.grossProfit ?? 0),
+        totalOrders: Number(gp.totalOrders ?? 0),
+      });
+      setOrders(extractList(ordRes));
+      setProductsCount(extractList(prodRes).length);
+      setStocks(extractList(stockRes));
+      setLowStockCount(extractList(lowRes).length);
+    } catch {
+      // Giữ trạng thái mặc định nếu chưa có dữ liệu
+    }
+  }, [period]);
+
+  useEffect(() => {
+    loadOverview();
+  }, [loadOverview]);
+
+  const totalOnHand = useMemo(
+    () => stocks.reduce((sum, s) => sum + Number(s.onHand ?? 0), 0),
+    [stocks]
+  );
+
+  const outOfStockCount = useMemo(
+    () => stocks.filter((s) => Number(s.available ?? (s.onHand - s.reserved)) <= 0).length,
+    [stocks]
+  );
 
   const stats = [
     {
-      title: "Tổng doanh thu",
-      value: "128.450.000đ",
-      change: "+12,8%",
-      note: "So với kỳ trước",
+      title: "Doanh thu thuần",
+      value: formatMoney(grossProfit.netRevenue),
+      change: `Lãi gộp: ${formatMoney(grossProfit.grossProfit)}`,
+      note: `${period} ngày qua`,
       icon: "₫",
       color: "blue",
     },
     {
       title: "Tổng đơn hàng",
-      value: "1.248",
-      change: "+8,2%",
-      note: "So với kỳ trước",
+      value: orders.length.toLocaleString("vi-VN"),
+      change: `${grossProfit.totalOrders} hoàn thành`,
+      note: "Toàn hệ thống",
       icon: "▤",
       color: "purple",
     },
     {
       title: "Sản phẩm",
-      value: "856",
-      change: "+4,5%",
-      note: "Sản phẩm đang quản lý",
+      value: productsCount.toLocaleString("vi-VN"),
+      change: `${stocks.length} dòng tồn kho`,
+      note: "Đang quản lý",
       icon: "▣",
       color: "orange",
     },
     {
-      title: "Tồn kho",
-      value: "12.580",
-      change: "18 sản phẩm",
-      note: "Đang ở mức tồn thấp",
+      title: "Tổng tồn kho",
+      value: totalOnHand.toLocaleString("vi-VN"),
+      change: `${lowStockCount} SKU tồn thấp`,
+      note: "Cần theo dõi",
       icon: "▦",
       color: "green",
     },
   ];
 
-  const orderStats = [
-    { label: "Chờ xử lý", value: 24, color: "pending" },
-    { label: "Đang giao", value: 86, color: "shipping" },
-    { label: "Hoàn thành", value: 1102, color: "completed" },
-    { label: "Đã hủy", value: 36, color: "cancelled" },
-  ];
+  const orderStats = useMemo(() => [
+    { label: "Chờ xử lý (RESERVED)", value: orders.filter((o) => o.status === "RESERVED").length, color: "pending" },
+    { label: "Đã xác nhận (CONFIRMED)", value: orders.filter((o) => o.status === "CONFIRMED").length, color: "shipping" },
+    { label: "Hoàn thành (COMPLETED)", value: orders.filter((o) => o.status === "COMPLETED").length, color: "completed" },
+    { label: "Đã hủy (CANCELLED)", value: orders.filter((o) => o.status === "CANCELLED").length, color: "cancelled" },
+  ], [orders]);
+
+  const revenueData = useMemo(() => {
+    const list = [];
+    const now = new Date();
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+      const key = d.toISOString().slice(0, 10);
+      const label = `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}`;
+      const rev = orders
+        .filter((o) => o.status === "COMPLETED" && String(o.createdAt || "").startsWith(key))
+        .reduce((sum, o) => sum + Number(o.totalAmount ?? 0), 0);
+      list.push({ label, revenue: rev });
+    }
+    return list;
+  }, [orders]);
 
   const maxRevenue = useMemo(
-    () => Math.max(...revenueData.map((item) => item.revenue)),
-    []
+    () => Math.max(1, ...revenueData.map((item) => item.revenue)),
+    [revenueData]
   );
 
-  const getStatusClass = (status) => {
-    if (status === "Hoàn thành") return "completed";
-    if (status === "Chờ xử lý") return "pending";
-    if (status === "Đang giao") return "shipping";
-    return "cancelled";
-  };
+  const channelRatio = useMemo(() => {
+    const total = orders.length || 1;
+    const posCount = orders.filter((o) => o.channel === "POS").length;
+    const onlineCount = orders.length - posCount;
+    return {
+      pos: orders.length === 0 ? 0 : Math.round((posCount / total) * 100),
+      online: orders.length === 0 ? 0 : Math.round((onlineCount / total) * 100),
+    };
+  }, [orders]);
 
   return (
     <div className="overview-page">
       <header className="overview-header">
         <div>
-          <h1>Tổng quan</h1>
-          <p>
-            Theo dõi tình hình kinh doanh và hoạt động tồn kho toàn hệ thống.
-          </p>
+          <h1>Tổng quan hệ thống OISM</h1>
+          <p>Theo dõi tình hình kinh doanh đa kênh và hoạt động tồn kho thời gian thực.</p>
         </div>
 
         <div className="overview-header-right">
-          <span className="overview-date">
-            Ngày {new Date().toLocaleDateString("vi-VN")}
-          </span>
-          <select
-            value={period}
-            onChange={(e) => setPeriod(e.target.value)}
-            aria-label="Chọn khoảng thời gian"
-          >
-            <option>7 ngày qua</option>
-            <option>30 ngày qua</option>
-            <option>Quý này</option>
+          <span className="overview-date">Ngày {new Date().toLocaleDateString("vi-VN")}</span>
+          <select value={period} onChange={(e) => setPeriod(e.target.value)} aria-label="Chọn khoảng thời gian">
+            <option value="7">7 ngày qua</option>
+            <option value="30">30 ngày qua</option>
+            <option value="90">90 ngày qua</option>
           </select>
         </div>
       </header>
@@ -138,13 +158,9 @@ function OverviewPage() {
           <article className="overview-stat-card" key={item.title}>
             <div className="overview-stat-top">
               <span>{item.title}</span>
-              <div className={`overview-stat-icon ${item.color}`}>
-                {item.icon}
-              </div>
+              <div className={`overview-stat-icon ${item.color}`}>{item.icon}</div>
             </div>
-
             <strong className="overview-stat-value">{item.value}</strong>
-
             <div className="overview-stat-bottom">
               <span className="overview-stat-change">{item.change}</span>
               <span>{item.note}</span>
@@ -157,28 +173,24 @@ function OverviewPage() {
         <article className="overview-panel overview-revenue-panel">
           <div className="overview-panel-header">
             <div>
-              <h2>Doanh thu bán hàng</h2>
-              <p>Biểu đồ doanh thu trong {period.toLowerCase()}</p>
+              <h2>Doanh thu 7 ngày gần nhất</h2>
+              <p>Đơn hàng đã hoàn thành (COMPLETED)</p>
             </div>
-            <span className="overview-panel-total">128,45 triệu</span>
+            <span className="overview-panel-total">{formatMoney(grossProfit.netRevenue)}</span>
           </div>
 
           <div className="overview-chart">
             <div className="overview-chart-y">
-              <span>100tr</span>
-              <span>75tr</span>
-              <span>50tr</span>
-              <span>25tr</span>
+              <span>{Math.round(maxRevenue / 1000)}k</span>
+              <span>{Math.round((maxRevenue * 0.75) / 1000)}k</span>
+              <span>{Math.round((maxRevenue * 0.5) / 1000)}k</span>
+              <span>{Math.round((maxRevenue * 0.25) / 1000)}k</span>
               <span>0</span>
             </div>
 
             <div className="overview-chart-content">
               <div className="overview-chart-grid">
-                <span />
-                <span />
-                <span />
-                <span />
-                <span />
+                <span /><span /><span /><span /><span />
               </div>
 
               <div className="overview-bars">
@@ -187,10 +199,8 @@ function OverviewPage() {
                     <div className="overview-bar-track">
                       <div
                         className="overview-bar"
-                        style={{
-                          height: `${(item.revenue / maxRevenue) * 100}%`,
-                        }}
-                        title={`${item.revenue} triệu đồng`}
+                        style={{ height: `${item.revenue > 0 ? Math.max(6, (item.revenue / maxRevenue) * 100) : 0}%` }}
+                        title={`${item.label}: ${formatMoney(item.revenue)}`}
                       />
                     </div>
                     <span>{item.label}</span>
@@ -202,7 +212,7 @@ function OverviewPage() {
 
           <div className="overview-chart-legend">
             <span className="overview-legend-dot" />
-            Doanh thu (triệu đồng)
+            Doanh thu thực tế (VNĐ)
           </div>
         </article>
 
@@ -215,7 +225,7 @@ function OverviewPage() {
           </div>
 
           <div className="overview-order-total">
-            <strong>1.248</strong>
+            <strong>{orders.length.toLocaleString("vi-VN")}</strong>
             <span>Tổng đơn hàng</span>
           </div>
 
@@ -238,22 +248,21 @@ function OverviewPage() {
           <div className="overview-panel-header">
             <div>
               <h2>Tình hình tồn kho</h2>
-              <p>Thống kê trạng thái hàng hóa</p>
+              <p>Thống kê theo các dòng SKU tại chi nhánh</p>
             </div>
-            <span className="overview-small-link">Chi tiết tồn kho</span>
           </div>
 
           <div className="overview-inventory-summary">
             <div className="overview-inventory-number">
-              <strong>856</strong>
-              <span>Tổng sản phẩm</span>
+              <strong>{stocks.length}</strong>
+              <span>Dòng tồn kho</span>
             </div>
             <div className="overview-inventory-number">
-              <strong className="inventory-warning">18</strong>
+              <strong className="inventory-warning">{lowStockCount}</strong>
               <span>Sắp hết hàng</span>
             </div>
             <div className="overview-inventory-number">
-              <strong className="inventory-danger">5</strong>
+              <strong className="inventory-danger">{outOfStockCount}</strong>
               <span>Đã hết hàng</span>
             </div>
           </div>
@@ -282,21 +291,21 @@ function OverviewPage() {
 
           <div className="overview-channel-row">
             <div className="overview-channel-info">
-              <span>Website</span>
-              <strong>62%</strong>
+              <span>Đơn sàn TMĐT / Admin</span>
+              <strong>{channelRatio.online}%</strong>
             </div>
             <div className="overview-channel-track">
-              <span className="website-channel" />
+              <span className="website-channel" style={{ width: `${channelRatio.online}%` }} />
             </div>
           </div>
 
           <div className="overview-channel-row">
             <div className="overview-channel-info">
               <span>POS tại cửa hàng</span>
-              <strong>38%</strong>
+              <strong>{channelRatio.pos}%</strong>
             </div>
             <div className="overview-channel-track">
-              <span className="pos-channel" />
+              <span className="pos-channel" style={{ width: `${channelRatio.pos}%` }} />
             </div>
           </div>
         </article>
@@ -306,9 +315,8 @@ function OverviewPage() {
         <div className="overview-panel-header">
           <div>
             <h2>Đơn hàng gần đây</h2>
-            <p>Các đơn hàng mới được ghi nhận trong hệ thống</p>
+            <p>Các đơn hàng mới nhất được ghi nhận trong PostgreSQL</p>
           </div>
-          <span className="overview-small-link">Danh sách đơn hàng</span>
         </div>
 
         <div className="overview-table-wrapper">
@@ -324,24 +332,29 @@ function OverviewPage() {
               </tr>
             </thead>
             <tbody>
-              {recentOrders.map((order) => (
-                <tr key={order.id}>
-                  <td className="overview-order-id">{order.id}</td>
-                  <td>{order.customer}</td>
-                  <td>{order.channel}</td>
-                  <td>{order.date}</td>
-                  <td>{formatMoney(order.amount)}</td>
-                  <td>
-                    <span
-                      className={`overview-status ${getStatusClass(
-                        order.status
-                      )}`}
-                    >
-                      {order.status}
-                    </span>
+              {orders.length === 0 ? (
+                <tr>
+                  <td colSpan="6" style={{ textAlign: "center", color: "#64748b", padding: 16 }}>
+                    Chưa có đơn hàng nào trong hệ thống.
                   </td>
                 </tr>
-              ))}
+              ) : (
+                orders.slice(0, 6).map((order) => {
+                  const st = STATUS_LABELS[order.status] || { label: order.status, cls: "pending" };
+                  return (
+                    <tr key={order.id}>
+                      <td className="overview-order-id">{order.orderCode || order.id}</td>
+                      <td>{order.customerName || "Khách lẻ"}</td>
+                      <td>{order.channel}</td>
+                      <td>{new Date(order.createdAt).toLocaleString("vi-VN")}</td>
+                      <td>{formatMoney(order.totalAmount)}</td>
+                      <td>
+                        <span className={`overview-status ${st.cls}`}>{st.label}</span>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
             </tbody>
           </table>
         </div>

@@ -1,164 +1,151 @@
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import reportApi from "@/infrastructure/api/reportApi";
+import orderApi from "@/infrastructure/api/orderApi";
+import inventoryApi from "@/infrastructure/api/inventoryApi";
+import { extractList } from "@/infrastructure/api/productApi";
 import "@/presentation/styles/ReportsPage.css";
-
-const reportData = {
-  "7": {
-    revenue: 48650000,
-    cost: 30200000,
-    profit: 18450000,
-    orders: 128,
-    previousRevenue: 42100000,
-    previousProfit: 15800000,
-    channels: [
-      { name: "Website", value: 45, amount: 21892500 },
-      { name: "POS", value: 35, amount: 17027500 },
-      { name: "Shopee", value: 20, amount: 9730000 },
-    ],
-    chart: [
-      { label: "T2", revenue: 520 },
-      { label: "T3", revenue: 680 },
-      { label: "T4", revenue: 590 },
-      { label: "T5", revenue: 850 },
-      { label: "T6", revenue: 720 },
-      { label: "T7", revenue: 950 },
-      { label: "CN", revenue: 880 },
-    ],
-  },
-  "30": {
-    revenue: 186500000,
-    cost: 119200000,
-    profit: 67300000,
-    orders: 526,
-    previousRevenue: 165000000,
-    previousProfit: 58200000,
-    channels: [
-      { name: "Website", value: 42, amount: 78330000 },
-      { name: "POS", value: 38, amount: 70870000 },
-      { name: "Shopee", value: 20, amount: 37300000 },
-    ],
-    chart: [
-      { label: "Tuần 1", revenue: 520 },
-      { label: "Tuần 2", revenue: 680 },
-      { label: "Tuần 3", revenue: 590 },
-      { label: "Tuần 4", revenue: 850 },
-    ],
-  },
-  "90": {
-    revenue: 542800000,
-    cost: 348600000,
-    profit: 194200000,
-    orders: 1548,
-    previousRevenue: 498000000,
-    previousProfit: 172000000,
-    channels: [
-      { name: "Website", value: 40, amount: 217120000 },
-      { name: "POS", value: 37, amount: 200836000 },
-      { name: "Shopee", value: 23, amount: 124844000 },
-    ],
-    chart: [
-      { label: "Tháng 1", revenue: 620 },
-      { label: "Tháng 2", revenue: 780 },
-      { label: "Tháng 3", revenue: 950 },
-    ],
-  },
-};
-
-const topProducts = [
-  {
-    id: 1,
-    name: "Áo thun nam Basic",
-    sku: "SKU-001",
-    quantity: 320,
-    revenue: 32000000,
-    profit: 11200000,
-  },
-  {
-    id: 2,
-    name: "Tai nghe Bluetooth",
-    sku: "SKU-003",
-    quantity: 215,
-    revenue: 26875000,
-    profit: 8050000,
-  },
-  {
-    id: 3,
-    name: "Quần jean nữ",
-    sku: "SKU-002",
-    quantity: 180,
-    revenue: 25200000,
-    profit: 9000000,
-  },
-  {
-    id: 4,
-    name: "Bình giữ nhiệt 500ml",
-    sku: "SKU-004",
-    quantity: 156,
-    revenue: 15600000,
-    profit: 5460000,
-  },
-];
 
 const formatMoney = (value) =>
   new Intl.NumberFormat("vi-VN", {
     style: "currency",
     currency: "VND",
     maximumFractionDigits: 0,
-  }).format(value);
+  }).format(Number(value ?? 0));
 
 const formatCompact = (value) =>
-  new Intl.NumberFormat("vi-VN").format(value);
+  new Intl.NumberFormat("vi-VN").format(Number(value ?? 0));
 
 function ReportsPage() {
   const [period, setPeriod] = useState("30");
-  const [channelFilter, setChannelFilter] = useState("all");
+  const [channelFilter, setChannelFilter] = useState("ALL");
+  const [branchFilter, setBranchFilter] = useState("");
 
-  const data = reportData[period];
+  const [branches, setBranches] = useState([]);
+  const [summary, setSummary] = useState({
+    totalOrders: 0,
+    netRevenue: 0,
+    totalCogs: 0,
+    grossProfit: 0,
+    grossMargin: 0,
+  });
+  const [orders, setOrders] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
-  const revenueGrowth =
-    ((data.revenue - data.previousRevenue) / data.previousRevenue) * 100;
+  const loadReports = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const days = Number(period);
+      const now = new Date();
+      const from = new Date(now.getTime() - days * 24 * 60 * 60 * 1000).toISOString();
 
-  const profitGrowth =
-    ((data.profit - data.previousProfit) / data.previousProfit) * 100;
+      const params = { from };
+      if (branchFilter) params.branchId = branchFilter;
+      if (channelFilter !== "ALL") params.channel = channelFilter;
 
-  const chartMax = Math.max(...data.chart.map((item) => item.revenue));
+      const [gpRes, ordersRes, branchesRes] = await Promise.all([
+        reportApi.getGrossProfit(params),
+        orderApi.getOrders({ limit: 200 }),
+        inventoryApi.getBranches().catch(() => []),
+      ]);
 
-  const filteredChannels = useMemo(() => {
-    if (channelFilter === "all") return data.channels;
-    return data.channels.filter((item) => item.name === channelFilter);
-  }, [data, channelFilter]);
+      const gp = gpRes?.data ?? gpRes ?? {};
+      setSummary({
+        totalOrders: Number(gp.totalOrders ?? 0),
+        netRevenue: Number(gp.netRevenue ?? 0),
+        totalCogs: Number(gp.totalCogs ?? 0),
+        grossProfit: Number(gp.grossProfit ?? 0),
+        grossMargin: Number(gp.grossMargin ?? 0),
+      });
+
+      setOrders(extractList(ordersRes));
+      setBranches(extractList(branchesRes));
+    } catch (err) {
+      setError(
+        err?.response?.data?.message ||
+          err?.message ||
+          "Không tải được dữ liệu báo cáo."
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [period, channelFilter, branchFilter]);
+
+  useEffect(() => {
+    loadReports();
+  }, [loadReports]);
+
+  const completedInPeriod = useMemo(() => {
+    const cutoff = Date.now() - Number(period) * 24 * 60 * 60 * 1000;
+    return orders.filter((o) => {
+      if (o.status !== "COMPLETED") return false;
+      if (branchFilter && String(o.branchId) !== String(branchFilter)) return false;
+      if (channelFilter !== "ALL" && o.channel !== channelFilter) return false;
+      const t = Date.parse(o.createdAt);
+      return Number.isFinite(t) ? t >= cutoff : true;
+    });
+  }, [orders, period, branchFilter, channelFilter]);
+
+  const channelStats = useMemo(() => {
+    const map = new Map();
+    let totalRev = 0;
+    for (const o of completedInPeriod) {
+      const amt = Number(o.totalAmount ?? 0);
+      totalRev += amt;
+      map.set(o.channel, (map.get(o.channel) || 0) + amt);
+    }
+    const list = Array.from(map.entries()).map(([name, amount]) => ({
+      name,
+      amount,
+      value: totalRev > 0 ? Math.round((amount / totalRev) * 100) : 0,
+    }));
+    list.sort((a, b) => b.amount - a.amount);
+    return list;
+  }, [completedInPeriod]);
+
+  const chartBars = useMemo(() => {
+    const days = Math.min(Number(period), 7);
+    const buckets = [];
+    const now = new Date();
+    for (let i = days - 1; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+      const key = d.toISOString().slice(0, 10);
+      const label = `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}`;
+      const rev = completedInPeriod
+        .filter((o) => String(o.createdAt || "").startsWith(key))
+        .reduce((sum, o) => sum + Number(o.totalAmount ?? 0), 0);
+      buckets.push({ label, revenue: rev });
+    }
+    return buckets;
+  }, [completedInPeriod, period]);
+
+  const chartMax = Math.max(1, ...chartBars.map((item) => item.revenue));
 
   const exportReport = () => {
     const rows = [
       ["Chỉ số", "Giá trị"],
-      ["Doanh thu", data.revenue],
-      ["Giá vốn", data.cost],
-      ["Lợi nhuận gộp", data.profit],
-      ["Số đơn hàng", data.orders],
+      ["Doanh thu thuần", summary.netRevenue],
+      ["Giá vốn hàng bán (COGS)", summary.totalCogs],
+      ["Lợi nhuận gộp", summary.grossProfit],
+      ["Biên lợi nhuận gộp (%)", summary.grossMargin],
+      ["Số đơn hoàn thành", summary.totalOrders],
       [],
       ["Kênh bán", "Tỷ trọng (%)", "Doanh thu"],
-      ...data.channels.map((item) => [
-        item.name,
-        item.value,
-        item.amount,
-      ]),
+      ...channelStats.map((item) => [item.name, item.value, item.amount]),
     ];
 
     const csv = rows
       .map((row) =>
-        row
-          .map((value) => `"${String(value ?? "").replace(/"/g, '""')}"`)
-          .join(",")
+        row.map((value) => `"${String(value ?? "").replace(/"/g, '""')}"`).join(",")
       )
       .join("\n");
 
-    const blob = new Blob(["\uFEFF" + csv], {
-      type: "text/csv;charset=utf-8;",
-    });
-
+    const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `bao-cao-doanh-thu-${period}-ngay.csv`;
+    link.download = `bao-cao-loi-nhuan-${period}-ngay.csv`;
     link.click();
     URL.revokeObjectURL(url);
   };
@@ -167,64 +154,64 @@ function ReportsPage() {
     <div className="reports-page">
       <header className="rp-header">
         <div>
-          <h1>Doanh thu & Lợi nhuận</h1>
-          <p>
-            Theo dõi hiệu quả kinh doanh và phân tích doanh thu toàn hệ thống.
-          </p>
+          <h1>Doanh thu & Lợi nhuận gộp</h1>
+          <p>Số liệu thực tế từ các đơn hàng đã hoàn thành (COMPLETED) và giá vốn bình quân gia quyền.</p>
         </div>
 
         <button className="rp-export-btn" onClick={exportReport}>
-          ↓ Xuất báo cáo
+          ↓ Xuất báo cáo CSV
         </button>
       </header>
+
+      {error && (
+        <div style={{ padding: "10px 14px", marginBottom: 14, borderRadius: 8, background: "#fef2f2", color: "#b91c1c" }}>
+          {error}
+        </div>
+      )}
 
       <section className="rp-toolbar">
         <div>
           <span className="rp-toolbar-label">Khoảng thời gian</span>
           <div className="rp-periods">
-            <button
-              className={period === "7" ? "active" : ""}
-              onClick={() => setPeriod("7")}
-            >
-              7 ngày
-            </button>
-            <button
-              className={period === "30" ? "active" : ""}
-              onClick={() => setPeriod("30")}
-            >
-              30 ngày
-            </button>
-            <button
-              className={period === "90" ? "active" : ""}
-              onClick={() => setPeriod("90")}
-            >
-              90 ngày
-            </button>
+            <button className={period === "7" ? "active" : ""} onClick={() => setPeriod("7")}>7 ngày</button>
+            <button className={period === "30" ? "active" : ""} onClick={() => setPeriod("30")}>30 ngày</button>
+            <button className={period === "90" ? "active" : ""} onClick={() => setPeriod("90")}>90 ngày</button>
           </div>
         </div>
 
-        <span className="rp-updated">Dữ liệu minh họa</span>
+        <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+          <select
+            value={branchFilter}
+            onChange={(e) => setBranchFilter(e.target.value)}
+            style={{ padding: "6px 10px", borderRadius: 8, border: "1px solid #cbd5e1" }}
+          >
+            <option value="">Tất cả chi nhánh</option>
+            {branches.map((b) => (
+              <option key={b.id} value={b.id}>{b.name}</option>
+            ))}
+          </select>
+
+          <span className="rp-updated">{loading ? "Đang tải..." : "Dữ liệu PostgreSQL"}</span>
+        </div>
       </section>
 
       <section className="rp-stats">
         <div className="rp-stat-card">
           <div className="rp-stat-heading">
-            <span>Tổng doanh thu</span>
+            <span>Doanh thu thuần</span>
             <span className="rp-stat-icon blue">↗</span>
           </div>
-          <strong>{formatMoney(data.revenue)}</strong>
-          <small className="rp-growth positive">
-            ↑ {revenueGrowth.toFixed(1)}% so với kỳ trước
-          </small>
+          <strong>{formatMoney(summary.netRevenue)}</strong>
+          <small>Tổng doanh thu đơn COMPLETED</small>
         </div>
 
         <div className="rp-stat-card">
           <div className="rp-stat-heading">
-            <span>Giá vốn hàng bán</span>
+            <span>Giá vốn hàng bán (COGS)</span>
             <span className="rp-stat-icon orange">▤</span>
           </div>
-          <strong>{formatMoney(data.cost)}</strong>
-          <small>Chi phí vốn hàng hóa</small>
+          <strong>{formatMoney(summary.totalCogs)}</strong>
+          <small>Tính theo giá vốn bình quân</small>
         </div>
 
         <div className="rp-stat-card">
@@ -232,19 +219,17 @@ function ReportsPage() {
             <span>Lợi nhuận gộp</span>
             <span className="rp-stat-icon green">↗</span>
           </div>
-          <strong className="rp-green">{formatMoney(data.profit)}</strong>
-          <small className="rp-growth positive">
-            ↑ {profitGrowth.toFixed(1)}% so với kỳ trước
-          </small>
+          <strong className="rp-green">{formatMoney(summary.grossProfit)}</strong>
+          <small className="rp-growth positive">Biên lợi nhuận: {summary.grossMargin.toFixed(2)}%</small>
         </div>
 
         <div className="rp-stat-card">
           <div className="rp-stat-heading">
-            <span>Tổng đơn hàng</span>
+            <span>Đơn hoàn thành</span>
             <span className="rp-stat-icon purple">▦</span>
           </div>
-          <strong>{formatCompact(data.orders)}</strong>
-          <small>Đơn hàng trong kỳ</small>
+          <strong>{formatCompact(summary.totalOrders)}</strong>
+          <small>Đơn hàng đã ghi nhận doanh thu</small>
         </div>
       </section>
 
@@ -252,42 +237,34 @@ function ReportsPage() {
         <div className="rp-card rp-chart-card">
           <div className="rp-card-heading">
             <div>
-              <h2>Biểu đồ doanh thu</h2>
-              <p>Doanh thu theo từng giai đoạn</p>
+              <h2>Biểu đồ doanh thu 7 ngày gần nhất</h2>
+              <p>Doanh thu theo ngày từ các đơn đã hoàn thành</p>
             </div>
-            <span className="rp-legend">
-              <i /> Doanh thu
-            </span>
+            <span className="rp-legend"><i /> Doanh thu</span>
           </div>
 
           <div className="rp-chart">
             <div className="rp-y-labels">
-              <span>100%</span>
-              <span>75%</span>
-              <span>50%</span>
-              <span>25%</span>
-              <span>0%</span>
+              <span>{formatCompact(chartMax)}</span>
+              <span>{formatCompact(Math.round(chartMax * 0.75))}</span>
+              <span>{formatCompact(Math.round(chartMax * 0.5))}</span>
+              <span>{formatCompact(Math.round(chartMax * 0.25))}</span>
+              <span>0</span>
             </div>
 
             <div className="rp-chart-content">
               <div className="rp-grid-lines">
-                <i />
-                <i />
-                <i />
-                <i />
-                <i />
+                <i /><i /><i /><i /><i />
               </div>
 
               <div className="rp-bars">
-                {data.chart.map((item) => (
+                {chartBars.map((item) => (
                   <div className="rp-bar-column" key={item.label}>
                     <div className="rp-bar-track">
                       <div
                         className="rp-bar"
-                        style={{
-                          height: `${(item.revenue / chartMax) * 100}%`,
-                        }}
-                        title={`${item.label}: ${item.revenue}`}
+                        style={{ height: `${item.revenue > 0 ? Math.max(6, (item.revenue / chartMax) * 100) : 0}%` }}
+                        title={`${item.label}: ${formatMoney(item.revenue)}`}
                       />
                     </div>
                     <span>{item.label}</span>
@@ -308,30 +285,33 @@ function ReportsPage() {
 
           <label className="rp-channel-filter">
             Lọc kênh bán
-            <select
-              value={channelFilter}
-              onChange={(e) => setChannelFilter(e.target.value)}
-            >
-              <option value="all">Tất cả kênh</option>
-              <option value="Website">Website</option>
+            <select value={channelFilter} onChange={(e) => setChannelFilter(e.target.value)}>
+              <option value="ALL">Tất cả kênh</option>
               <option value="POS">POS</option>
-              <option value="Shopee">Shopee</option>
+              <option value="ADMIN">ADMIN</option>
+              <option value="SHOPEE">SHOPEE</option>
+              <option value="TIKTOK">TIKTOK</option>
+              <option value="LAZADA">LAZADA</option>
             </select>
           </label>
 
           <div className="rp-channel-list">
-            {filteredChannels.map((channel) => (
-              <div className="rp-channel-item" key={channel.name}>
-                <div className="rp-channel-info">
-                  <strong>{channel.name}</strong>
-                  <span>{channel.value}%</span>
+            {channelStats.length === 0 ? (
+              <p style={{ color: "#64748b", fontSize: 14 }}>Chưa có đơn hàng hoàn thành trong kỳ.</p>
+            ) : (
+              channelStats.map((channel) => (
+                <div className="rp-channel-item" key={channel.name}>
+                  <div className="rp-channel-info">
+                    <strong>{channel.name}</strong>
+                    <span>{channel.value}%</span>
+                  </div>
+                  <div className="rp-progress">
+                    <i style={{ width: `${channel.value}%` }} />
+                  </div>
+                  <small>{formatMoney(channel.amount)}</small>
                 </div>
-                <div className="rp-progress">
-                  <i style={{ width: `${channel.value}%` }} />
-                </div>
-                <small>{formatMoney(channel.amount)}</small>
-              </div>
-            ))}
+              ))
+            )}
           </div>
         </div>
       </section>
@@ -339,8 +319,8 @@ function ReportsPage() {
       <section className="rp-card rp-products-card">
         <div className="rp-card-heading">
           <div>
-            <h2>Sản phẩm kinh doanh nổi bật</h2>
-            <p>Danh sách sản phẩm có doanh thu và lợi nhuận tốt.</p>
+            <h2>Đơn hàng hoàn thành trong kỳ</h2>
+            <p>Danh sách đơn hàng đã tính vào doanh thu và giá vốn bên trên.</p>
           </div>
         </div>
 
@@ -348,27 +328,31 @@ function ReportsPage() {
           <table className="rp-table">
             <thead>
               <tr>
-                <th>Sản phẩm</th>
-                <th>SKU</th>
-                <th>Đã bán</th>
+                <th>Mã đơn</th>
+                <th>Kênh bán</th>
+                <th>Khách hàng</th>
+                <th>Ngày tạo</th>
                 <th>Doanh thu</th>
-                <th>Lợi nhuận gộp</th>
               </tr>
             </thead>
             <tbody>
-              {topProducts.map((product) => (
-                <tr key={product.id}>
-                  <td>
-                    <strong>{product.name}</strong>
-                  </td>
-                  <td className="rp-sku">{product.sku}</td>
-                  <td>{formatCompact(product.quantity)}</td>
-                  <td>{formatMoney(product.revenue)}</td>
-                  <td className="rp-green">
-                    <strong>{formatMoney(product.profit)}</strong>
+              {completedInPeriod.length === 0 ? (
+                <tr>
+                  <td colSpan="5" style={{ textAlign: "center", color: "#64748b", padding: 16 }}>
+                    Chưa có đơn hàng hoàn thành trong khoảng thời gian đã chọn.
                   </td>
                 </tr>
-              ))}
+              ) : (
+                completedInPeriod.slice(0, 15).map((o) => (
+                  <tr key={o.id}>
+                    <td className="rp-sku"><strong>{o.orderCode || o.id}</strong></td>
+                    <td>{o.channel}</td>
+                    <td>{o.customerName || "Khách lẻ"}</td>
+                    <td>{new Date(o.createdAt).toLocaleString("vi-VN")}</td>
+                    <td className="rp-green"><strong>{formatMoney(o.totalAmount)}</strong></td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>
@@ -376,8 +360,7 @@ function ReportsPage() {
 
       <div className="rp-note">
         <span>ⓘ</span>
-        Báo cáo đang sử dụng dữ liệu minh họa ở Frontend. Số liệu thực tế sẽ
-        được cập nhật khi tích hợp API báo cáo từ Backend.
+        Lưu ý: Chỉ các đơn hàng ở trạng thái <strong>COMPLETED</strong> (bao gồm đơn thanh toán POS và đơn sàn đã giao thành công) mới được hạch toán vào Doanh thu thuần, Giá vốn (COGS) và Lợi nhuận gộp.
       </div>
     </div>
   );

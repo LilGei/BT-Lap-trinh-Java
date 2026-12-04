@@ -9,6 +9,7 @@ function CartArea({
   setCartItems,
   onPaymentComplete,
   shopInfo,
+  branchId,
 }) {
   const [stockMessage, setStockMessage] = useState("");
   const [selectedCustomer, setSelectedCustomer] = useState({
@@ -26,7 +27,7 @@ function CartArea({
     (total, item) => total + item.price * item.quantity,
     0
   );
-  const vat = Math.round(subtotal * 0.1);
+  const vat = 0;
   const discount = discountApplied ? Math.round(subtotal * 0.1) : 0;
   const total = subtotal + vat - discount;
 
@@ -252,6 +253,7 @@ function CartArea({
           total={total}
           selectedCustomer={selectedCustomer}
           shopInfo={shopInfo}
+          branchId={branchId}
           onPaymentComplete={onPaymentComplete}
           onClose={closeCheckout}
         />

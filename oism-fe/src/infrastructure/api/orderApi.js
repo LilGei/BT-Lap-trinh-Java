@@ -1,19 +1,26 @@
 import axiosClient from "@/infrastructure/http/axiosClient";
 
-// Các API đơn hàng của backend (xem routes/orderRoutes.js)
 export const orderApi = {
-  // Lấy danh sách đơn hàng của cửa hàng
-  getOrders: () => axiosClient.get("/orders"),
-
-  // Tạo đơn mới (bắt buộc có code)
+  getOrders: (params = {}) => axiosClient.get("/orders", { params }),
+  getOrderById: (id) => axiosClient.get(`/orders/${id}`),
   createOrder: (data) => axiosClient.post("/orders", data),
-
-  // Đổi trạng thái: DRAFT, RESERVED, CONFIRMED, COMPLETED, CANCELLED
   updateStatus: (id, status) =>
     axiosClient.patch(`/orders/${id}/status`, { status }),
 
-  // Giả lập đơn từ Shopee/TikTok
-  simulateWebhook: (data) => axiosClient.post("/orders/webhook-simulate", data),
+  // Thanh toán POS tại quầy
+  checkoutPos: (data) => axiosClient.post("/pos/checkout", data),
+
+  // Giả lập Webhook đơn hàng từ Shopee / TikTok / Lazada
+  simulateWebhook: (channelOrPayload, payload) => {
+    if (typeof channelOrPayload === "string") {
+      return axiosClient.post(
+        `/webhooks/${channelOrPayload.toLowerCase()}/orders`,
+        payload
+      );
+    }
+    const channel = (channelOrPayload?.channel || "shopee").toLowerCase();
+    return axiosClient.post(`/webhooks/${channel}/orders`, channelOrPayload);
+  },
 };
 
 export default orderApi;

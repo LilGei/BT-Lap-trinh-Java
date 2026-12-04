@@ -1,32 +1,54 @@
 import axiosClient from "@/infrastructure/http/axiosClient";
+import { tokenStorage } from "@/infrastructure/storage/tokenStorage";
+
+const mapLoginPayload = (credentials) => ({
+  identifier:
+    credentials?.identifier ||
+    credentials?.username ||
+    credentials?.email ||
+    credentials?.phone ||
+    "",
+  password: credentials?.password || "",
+});
 
 export const authApi = {
-  // Đăng nhập người dùng / nhân viên
+  // Đăng nhập User / Staff / Cashier
   login: (credentials) => {
-    return axiosClient.post("/auth/login", credentials);
+    return axiosClient.post("/auth/login", mapLoginPayload(credentials));
   },
 
-  // Đăng nhập riêng trang Quản trị viên
+  // Đăng nhập Admin / Owner
   adminLogin: (credentials) => {
-    return axiosClient.post("/auth/admin-login", credentials);
+    return axiosClient.post("/auth/login", mapLoginPayload(credentials));
   },
 
-  // Đăng ký tài khoản cửa hàng / nhân sự
+  // Đăng ký cửa hàng (Tenant) + tài khoản Owner đầu tiên
   register: (userData) => {
-    return axiosClient.post("/auth/register", userData);
+    return axiosClient.post("/auth/register-tenant", {
+      tenantCode: userData?.tenantCode || userData?.username,
+      storeName: userData?.storeName || userData?.username,
+      ownerName: userData?.ownerName || userData?.fullName,
+      email: userData?.email,
+      phone: userData?.phone,
+      password: userData?.password,
+    });
   },
 
-  // Quên mật khẩu / Đặt lại mật khẩu
-  forgotPassword: (payload) => {
-    return axiosClient.post("/auth/forgot-password", payload);
+  // Đăng xuất & thu hồi refresh token
+  logout: (refreshToken) => {
+    const rt = refreshToken || localStorage.getItem("refresh_token");
+    if (!rt) return Promise.resolve();
+    return axiosClient.post("/auth/logout", { refreshToken: rt });
   },
 
-  // Đổi mật khẩu (dùng cho ChangePasswordModal)
-  changePassword: (payload) => {
-    return axiosClient.post("/auth/change-password", payload);
-  },
+  // Lấy thông tin phiên hiện tại
+  me: () => axiosClient.get("/auth/me"),
 
-  // Quản lý nhân viên & phân quyền (dùng cho StaffPage)
+  // Quên mật khẩu / Đổi mật khẩu
+  forgotPassword: (payload) => axiosClient.post("/auth/forgot-password", payload),
+  changePassword: (payload) => axiosClient.post("/auth/change-password", payload),
+
+  // Quản lý nhân viên & phân quyền (StaffPage)
   getStaffList: () => axiosClient.get("/users"),
   createStaff: (data) => axiosClient.post("/users", data),
   updateStaff: (id, data) => axiosClient.put(`/users/${id}`, data),

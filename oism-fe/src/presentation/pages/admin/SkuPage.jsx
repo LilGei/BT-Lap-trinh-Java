@@ -14,22 +14,70 @@ function SkuPage() {
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
+  const getSkuCode = (s) => s?.sku || s?.skuCode || "";
+  const getBarcodeValue = (s) => s?.barcodes?.[0]?.code ?? s?.barcode ?? "";
+  const getSkuPrice = (s) =>
+    Number(s?.retailPrice ?? s?.price ?? s?.sellingPrice ?? 0);
+
+  const getProductLabel = (s) => {
+    if (s?.productName) return s.productName;
+    if (s?.product && typeof s.product === "object") return s.product.name;
+    if (typeof s?.product === "string") return s.product;
+    const found = products.find((p) => String(p.id) === String(s?.productId));
+    return found?.name || "—";
+  };
+
+  const flattenVariants = (prodList = []) =>
+    prodList.flatMap((prod) =>
+      (prod.variants || []).map((v, idx) => ({
+        ...v,
+        id: v.id ?? `${prod.id}-${idx}`,
+        productId: v.productId ?? prod.id,
+        productName: v.productName ?? prod.name ?? "—",
+        skuCode: v.skuCode ?? v.sku ?? "",
+        barcode: v.barcodes?.[0]?.code ?? v.barcode ?? "",
+        retailPrice: v.retailPrice ?? v.price ?? v.sellingPrice ?? 0,
+      }))
+    );
+
   const loadAllData = async () => {
     setLoading(true);
     try {
       const [skuRes, prodRes] = await Promise.all([
-        productApi.getSkus(),
+        productApi.getSkus().catch(() => ({ items: [] })),
         productApi.getProducts(),
       ]);
 
       const skuList = extractList(skuRes);
       const prodList = extractList(prodRes);
+      const flatSkus = flattenVariants(prodList);
 
-      setSkus(skuList);
+      const mergedSkus = [...flatSkus];
+      for (const item of skuList) {
+        const itemCode = getSkuCode(item).toLowerCase();
+        const exists = mergedSkus.some(
+          (m) =>
+            (m.id && item.id && String(m.id) === String(item.id)) ||
+            (itemCode && getSkuCode(m).toLowerCase() === itemCode)
+        );
+        if (!exists) {
+          mergedSkus.push({
+            ...item,
+            barcode: getBarcodeValue(item),
+          });
+        }
+      }
+
+      setSkus(mergedSkus);
       setProducts(prodList);
 
-      if (prodList.length > 0 && !productId) {
-        setProductId(String(prodList[0].id));
+      if (prodList.length > 0) {
+        const currentExists = prodList.some(
+          (p) => String(p.id) === String(productId)
+        );
+        if (!productId || !currentExists) {
+          setProductId(String(prodList[0].id));
+        }
       }
     } catch (err) {
       console.error("Lỗi tải danh sách SKU:", err);
@@ -48,16 +96,6 @@ function SkuPage() {
     setBarcode("");
     setGia("");
     setIdDangSua(null);
-  };
-
-  const getSkuCode = (s) => s.sku || s.skuCode || "";
-  const getSkuPrice = (s) => Number(s.price ?? s.sellingPrice ?? 0);
-  const getProductLabel = (s) => {
-    if (s.productName) return s.productName;
-    if (s.product && typeof s.product === "object") return s.product.name;
-    if (typeof s.product === "string") return s.product;
-    const found = products.find((p) => p.id === s.productId);
-    return found?.name || "—";
   };
 
   const luuSku = async (e) => {
@@ -79,22 +117,23 @@ function SkuPage() {
       return;
     }
 
-    const khac = skus.filter((s) => s.id !== idDangSua);
+    const khac = skus.filter((s) => String(s.id) !== String(idDangSua));
     if (khac.some((s) => getSkuCode(s).toLowerCase() === sku.toLowerCase())) {
       alert("Mã SKU đã tồn tại trong hệ thống!");
       return;
     }
-    if (bc !== "" && khac.some((s) => (s.barcode || "") === bc)) {
+    if (bc !== "" && khac.some((s) => getBarcodeValue(s) === bc)) {
       alert("Barcode đã tồn tại trong hệ thống!");
       return;
     }
 
     const payload = {
-      productId: Number(productId),
+      productId: productId || null,
       sku,
       skuCode: sku,
       barcode: bc,
       price: giaSo,
+      retailPrice: giaSo,
       sellingPrice: giaSo,
     };
 
@@ -119,7 +158,7 @@ function SkuPage() {
     const pId = s.productId ?? s.product?.id ?? products[0]?.id ?? "";
     setProductId(String(pId));
     setMaSku(getSkuCode(s));
-    setBarcode(s.barcode || "");
+    setBarcode(getBarcodeValue(s));
     setGia(String(getSkuPrice(s)));
   };
 
@@ -127,7 +166,7 @@ function SkuPage() {
     if (!window.confirm("Bạn chắc chắn muốn xóa mã SKU này?")) return;
     try {
       await productApi.deleteSku(id);
-      setSkus((prev) => prev.filter((s) => s.id !== id));
+      await loadAllData();
     } catch (err) {
       alert(
         err?.response?.data?.message ||
@@ -136,13 +175,15 @@ function SkuPage() {
     }
   };
 
-  const kw = tuKhoa.toLowerCase();
-  const dsHienThi = skus.filter(
-    (s) =>
+  const kw = tuKhoa.trim().toLowerCase();
+  const dsHienThi = skus.filter((s) => {
+    if (!kw) return true;
+    return (
       getSkuCode(s).toLowerCase().includes(kw) ||
-      (s.barcode || "").includes(tuKhoa) ||
+      getBarcodeValue(s).toLowerCase().includes(kw) ||
       getProductLabel(s).toLowerCase().includes(kw)
-  );
+    );
+  });
 
   return (
     <div style={styles.page}>
@@ -159,7 +200,9 @@ function SkuPage() {
           value={productId}
           onChange={(e) => setProductId(e.target.value)}
         >
-          {products.length === 0 && <option value="">-- Chưa có sản phẩm --</option>}
+          {products.length === 0 && (
+            <option value="">-- Chưa có sản phẩm --</option>
+          )}
           {products.map((sp) => (
             <option key={sp.id} value={sp.id}>
               {sp.name}
@@ -240,9 +283,9 @@ function SkuPage() {
                   <td style={styles.td}>{index + 1}</td>
                   <td style={styles.td}>{getProductLabel(s)}</td>
                   <td style={styles.td}>
-                    <code>{getSkuCode(s)}</code>
+                    <code>{getSkuCode(s) || "—"}</code>
                   </td>
-                  <td style={styles.td}>{s.barcode || "—"}</td>
+                  <td style={styles.td}>{getBarcodeValue(s) || "—"}</td>
                   <td style={styles.td}>
                     <strong>{getSkuPrice(s).toLocaleString("vi-VN")} đ</strong>
                   </td>
