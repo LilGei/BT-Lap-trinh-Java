@@ -1,9 +1,16 @@
 package com.oism.service;
 
-import com.oism.entity.*;
-import com.oism.exception.OutOfStockException;
-import com.oism.repository.BranchInventoryRepository;
-import com.oism.repository.InventoryLedgerRepository;
+import com.oism.application.dto.AuthUser.*;
+
+import com.oism.application.service.LedgerService;
+import com.oism.domain.enums.LedgerReason;
+import com.oism.domain.enums.LedgerType;
+import com.oism.domain.exception.OutOfStockException;
+import com.oism.domain.model.BranchInventory;
+import com.oism.domain.model.InventoryLedger;
+
+import com.oism.domain.repository.BranchInventoryRepository;
+import com.oism.domain.repository.InventoryLedgerRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -73,7 +80,7 @@ class LedgerServiceTest {
         assertEquals(99L, c.getValue().getReferenceId());
     }
 
-    /** Chứng minh repository sổ cái không có hàm update/delete. */
+    /** ChÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Â©ng minh repository sÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¢ cÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¡i khÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â´ng cÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â³ hÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â m update/delete. */
     @Test void ledgerRepositoryExposesNoUpdateOrDelete() {
         assertTrue(Repository.class.isAssignableFrom(InventoryLedgerRepository.class));
         for (Method m : InventoryLedgerRepository.class.getMethods()) {

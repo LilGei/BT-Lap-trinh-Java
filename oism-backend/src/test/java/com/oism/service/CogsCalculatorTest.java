@@ -1,5 +1,7 @@
 package com.oism.service;
 
+import com.oism.application.service.CogsCalculator;
+
 import org.junit.jupiter.api.Test;
 import java.math.BigDecimal;
 import static org.junit.jupiter.api.Assertions.*;

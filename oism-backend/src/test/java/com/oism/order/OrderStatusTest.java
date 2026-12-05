@@ -1,6 +1,8 @@
 package com.oism.order;
 
-import com.oism.common.BusinessException;
+import com.oism.domain.enums.OrderStatus;
+
+import com.oism.domain.exception.BusinessException;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;

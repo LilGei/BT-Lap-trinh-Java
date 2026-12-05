@@ -18,7 +18,7 @@ server:
   port: ${PORT:8080}
 oism:
   jwt:
-    secret: ${JWT_SECRET}
+    secret: ${JWT_SECRET:MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=}
   orders:
     reservation-minutes: ${ORDER_RESERVATION_MINUTES:15}
   jobs:
